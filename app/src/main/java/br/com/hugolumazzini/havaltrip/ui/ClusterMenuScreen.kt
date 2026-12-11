@@ -241,7 +241,7 @@ fun ClusterMenuScreen(vm: TripViewModel, espiando: Boolean = false) {
             estado.live,
             tinta(ajustes, paleta),
             painel,
-            Modifier.fillMaxSize().background(Color(ajustes.fundoDoMenu.argb)),
+            Modifier.fillMaxSize(),
         )
         return
     }

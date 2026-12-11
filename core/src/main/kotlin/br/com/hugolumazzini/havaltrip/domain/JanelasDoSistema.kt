@@ -10,6 +10,9 @@ package br.com.hugolumazzini.havaltrip.domain
  *   camada ficam na ordem em que foram colocadas: a última, na frente.
  * @param visivel se a view da janela está visível (`mViewVisibility=0x0`).
  *   O sistema mantém janelas invisíveis de sobreposição que não tapam nada.
+ * @param y o deslocamento vertical pedido em `mAttrs={(x,y)(LxA) …}`.
+ * @param altura a altura pedida, em px; `null` quando é `fill`/`wrap`.
+ * @param noRodape se a gravidade (`gr=`) prende a janela embaixo.
  */
 data class JanelaDoSistema(
     val id: String,
@@ -18,6 +21,9 @@ data class JanelaDoSistema(
     val tipo: String?,
     val camada: Int?,
     val visivel: Boolean = true,
+    val y: Int? = null,
+    val altura: Int? = null,
+    val noRodape: Boolean = false,
 ) {
     fun descrever(): String = buildString {
         append(dono)
@@ -45,6 +51,8 @@ object JanelasDoSistema {
     private val tipo = Regex("""\bty=([A-Za-z_0-9]+)""")
     private val camada = Regex("""\bmBaseLayer=(\d+)""")
     private val visibilidade = Regex("""\bmViewVisibility=0x([0-9a-fA-F]+)""")
+    private val posicaoETamanho = Regex("""mAttrs=\{\((-?\d+),(-?\d+)\)\((\w+)x(\w+)\)""")
+    private val gravidade = Regex("""\bgr=(#[0-9a-fA-F]+|[A-Z_ ]+)""")
 
     fun listar(saida: String): List<JanelaDoSistema> {
         val janelas = mutableListOf<JanelaDoSistema>()
@@ -62,7 +70,12 @@ object JanelasDoSistema {
             val j = atual ?: continue
             val v = if (visibilidadeLida) null else visibilidade.find(linha)?.groupValues?.get(1)
             if (v != null) visibilidadeLida = true
+            val attrs = if (j.tipo == null) posicaoETamanho.find(linha) else null
+            val gr = attrs?.let { gravidade.find(linha)?.groupValues?.get(1) }
             atual = j.copy(
+                y = attrs?.groupValues?.get(2)?.toIntOrNull() ?: j.y,
+                altura = attrs?.groupValues?.get(4)?.toIntOrNull() ?: j.altura,
+                noRodape = if (gr != null) presaEmbaixo(gr) else j.noRodape,
                 tela = j.tela ?: tela.find(linha)?.groupValues?.get(1)?.toIntOrNull(),
                 tipo = j.tipo ?: tipo.find(linha)?.groupValues?.get(1),
                 camada = j.camada ?: camada.find(linha)?.groupValues?.get(1)?.toIntOrNull(),
@@ -72,6 +85,27 @@ object JanelasDoSistema {
         atual?.let { janelas += it }
         return janelas
     }
+
+    // Versões novas escrevem por nome (`BOTTOM CENTER_HORIZONTAL`); antigas, em hexa (`#51`).
+    private fun presaEmbaixo(gr: String): Boolean =
+        if (gr.startsWith("#")) (gr.drop(1).toIntOrNull(16) ?: 0) and 0x70 == 0x50 else "BOTTOM" in gr
+
+    /**
+     * Quantos px do rodapé da [telaId] as janelas do [pacote] tapam.
+     *
+     * Feito para a barra inferior do AutoPanel: uma sobreposição de altura fixa
+     * presa embaixo, que se esconde descendo para fora da tela (`y` negativo)
+     * em vez de ficar invisível. Com a gravidade embaixo, o que fica na tela é
+     * `altura + y`. Janelas mais altas que [alturaMaxima] (painéis, camadas de
+     * gesto de tela inteira) não são barra.
+     */
+    fun alturaNoRodape(janelas: List<JanelaDoSistema>, telaId: Int, pacote: String, alturaMaxima: Int): Int =
+        janelas
+            .filter { it.tela == telaId && it.visivel && it.noRodape && it.dono.startsWith(pacote) }
+            .mapNotNull { j -> j.altura?.takeIf { it in 1..alturaMaxima }?.let { it + (j.y ?: 0) } }
+            .maxOrNull()
+            ?.coerceAtLeast(0)
+            ?: 0
 
     /**
      * As janelas visíveis de **outros** donos que estão na frente da nossa, na [telaId].

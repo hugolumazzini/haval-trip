@@ -90,7 +90,7 @@ fun ClusterCarroScreen(vm: TripViewModel, espiando: Boolean = false) {
                 estado.live,
                 tinta(ajustes, paleta),
                 painel,
-                Modifier.fillMaxSize().background(Color(ajustes.fundoDoCarro.argb)),
+                Modifier.fillMaxSize(),
             )
         }
         return

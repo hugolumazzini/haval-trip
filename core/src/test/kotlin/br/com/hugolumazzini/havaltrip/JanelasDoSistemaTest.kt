@@ -129,4 +129,47 @@ class JanelasDoSistemaTest {
         assertNull(JanelasDoSistema.naFrenteDaNossa(JanelasDoSistema.listar(sem), 3, nossa, pacote))
         assertNull(JanelasDoSistema.naFrenteDaNossa(JanelasDoSistema.listar("Permission Denial: can't dump"), 3, nossa, pacote))
     }
+
+    // Formato do emulador; tamanhos imitando o AutoPanel v1.23.0: a barra
+    // (126 dp, presa embaixo, 20 dp para fora da tela) e a camada de gestos
+    // de tela inteira, que não é barra.
+    private val autoPanel = "dev.leonardovin.havalbottombar"
+    private fun barra(y: Int, gr: String = "BOTTOM CENTER_HORIZONTAL", visibilidade: String = "0x0") = """
+  Window #3 Window{aa1 u0 dev.leonardovin.havalbottombar}:
+    mDisplayId=0 mSession=Session{1 900:u0a10200} mClient=android.os.BinderProxy@1
+    mAttrs={(0,0)(fillxfill) gr=BOTTOM CENTER_HORIZONTAL sim={adjust=pan} ty=APPLICATION_OVERLAY fmt=TRANSLUCENT
+    mBaseLayer=121000 mSubLayer=0    mToken=WindowToken{x}
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+  Window #4 Window{aa2 u0 dev.leonardovin.havalbottombar}:
+    mDisplayId=0 mSession=Session{1 900:u0a10200} mClient=android.os.BinderProxy@2
+    mAttrs={(0,$y)(fillx189) gr=$gr sim={adjust=pan} ty=APPLICATION_OVERLAY fmt=TRANSLUCENT
+    mBaseLayer=121000 mSubLayer=0    mToken=WindowToken{y}
+    mViewVisibility=$visibilidade mHaveFrame=true mObscured=false
+    """.trimIndent() + "\n" + android12
+
+    private fun rodape(saida: String) = JanelasDoSistema.alturaNoRodape(JanelasDoSistema.listar(saida), 0, autoPanel, 400)
+
+    @Test
+    fun `barra do AutoPanel aparecendo tapa altura mais y`() {
+        val janela = JanelasDoSistema.listar(barra(-30))[1]
+        assertEquals(-30, janela.y)
+        assertEquals(189, janela.altura)
+        assertTrue(janela.noRodape)
+        assertEquals(159, rodape(barra(-30)))
+    }
+
+    @Test
+    fun `barra escondida abaixo da tela, invisivel ou em outra gravidade nao tapa nada`() {
+        assertEquals(0, rodape(barra(-189)))
+        assertEquals(0, rodape(barra(-400)))
+        assertEquals(0, rodape(barra(0, visibilidade = "0x8")))
+        assertEquals(0, rodape(barra(0, gr = "TOP START CENTER")))
+        assertEquals(0, rodape(android12))
+    }
+
+    @Test
+    fun `gravidade em hexa tambem conta`() {
+        assertEquals(189, rodape(barra(0, gr = "#51")))
+        assertEquals(0, rodape(barra(0, gr = "#33")))
+    }
 }

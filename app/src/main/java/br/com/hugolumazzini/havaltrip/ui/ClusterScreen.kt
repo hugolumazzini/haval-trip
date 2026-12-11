@@ -155,7 +155,6 @@ fun ClusterScreen(
                 painelDoCarro,
                 Modifier
                     .fillMaxSize()
-                    .background(Color(ajustes.fundo.argb))
                     .medindo(
                         JanelaDoPainel.NUMEROS,
                         constraints.maxWidth,

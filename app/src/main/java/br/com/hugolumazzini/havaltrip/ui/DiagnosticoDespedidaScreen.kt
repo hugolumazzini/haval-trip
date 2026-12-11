@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.hugolumazzini.havaltrip.painel.EstadoDaDespedida
 import br.com.hugolumazzini.havaltrip.painel.HistoricoDaDespedida
+import br.com.hugolumazzini.havaltrip.painel.recuoDaBarraDoAutoPanel
 import kotlinx.coroutines.delay
 
 /**
@@ -24,7 +25,7 @@ import kotlinx.coroutines.delay
  * Útil para testar no carro.
  */
 @Composable
-fun DiagnosticoDespedidaScreen() {
+fun DiagnosticoDespedidaScreen(onVoltar: () -> Unit) {
     var eventos by remember { mutableStateOf(HistoricoDaDespedida.obterEventos()) }
     var despedidaAtiva by remember { mutableStateOf(EstadoDaDespedida.estaAtiva()) }
 
@@ -41,6 +42,7 @@ fun DiagnosticoDespedidaScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .padding(bottom = recuoDaBarraDoAutoPanel())
             .padding(16.dp)
     ) {
         // Cabeçalho
@@ -49,11 +51,17 @@ fun DiagnosticoDespedidaScreen() {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // A central não tem botão de voltar do sistema nesta tela.
+            TextButton(onClick = onVoltar) {
+                Text("← Voltar", color = Color.White, fontSize = 20.sp)
+            }
+
             Text(
                 "🔍 Diagnóstico da Despedida",
                 color = Color.White,
                 fontSize = 24.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
             )
 
             // Indicador de estado atual

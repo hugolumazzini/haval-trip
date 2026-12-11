@@ -2,6 +2,8 @@ package br.com.hugolumazzini.havaltrip.ui
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -243,7 +245,9 @@ internal fun DespedidaDaViagem(
     }
     val cena = relogio.value
 
-    BoxWithConstraints(modifier.fillMaxSize().padding(6.dp)) {
+    // Preto fixo: cobre o que outro app deixar no painel (o mapa do AutoPanel é
+    // uma apresentação, que a limpeza não tira), e o carro é desenhado aqui mesmo.
+    BoxWithConstraints(modifier.fillMaxSize().background(Color.Black).padding(6.dp)) {
         val comCarro = maxWidth >= Despedida.CABE_O_CARRO_LARGURA &&
             maxHeight >= Despedida.CABE_O_CARRO_ALTURA
 

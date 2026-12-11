@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +33,7 @@ import br.com.hugolumazzini.havaltrip.Tela
 import br.com.hugolumazzini.havaltrip.TripViewModel
 import br.com.hugolumazzini.havaltrip.domain.IgnitionState
 import br.com.hugolumazzini.havaltrip.domain.Trip
+import br.com.hugolumazzini.havaltrip.painel.recuoDaBarraDoAutoPanel
 import br.com.hugolumazzini.havaltrip.ui.theme.Cores
 import br.com.hugolumazzini.havaltrip.ui.theme.EstiloMarca
 import br.com.hugolumazzini.havaltrip.ui.theme.EstiloRotulo
@@ -49,12 +53,14 @@ fun AppNav(vm: TripViewModel) {
 
     // A central desenha barra de status e de navegação por cima da janela em
     // modo edge-to-edge; sem este recuo, a fileira de botões fica embaixo da
-    // barra do sistema e vira alvo que não responde.
+    // barra do sistema e vira alvo que não responde. A barra do AutoPanel não
+    // conta como barra do sistema; entra à parte, e vale o maior dos dois.
+    val barraDoAutoPanel = recuoDaBarraDoAutoPanel()
     Row(
         Modifier
             .fillMaxSize()
             .background(Cores.Fundo)
-            .safeDrawingPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = barraDoAutoPanel)))
     ) {
         BarraLateral(
             trips = estado.trips,

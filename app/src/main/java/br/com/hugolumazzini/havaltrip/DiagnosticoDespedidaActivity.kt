@@ -20,7 +20,7 @@ class DiagnosticoDespedidaActivity : ComponentActivity() {
         HistoricoDaDespedida.iniciar(applicationContext)
         setContent {
             HavalTripTheme {
-                DiagnosticoDespedidaScreen()
+                DiagnosticoDespedidaScreen(onVoltar = ::finish)
             }
         }
     }

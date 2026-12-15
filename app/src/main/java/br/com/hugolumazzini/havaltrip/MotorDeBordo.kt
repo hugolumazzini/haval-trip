@@ -64,6 +64,8 @@ class MotorDeBordo private constructor(private val app: Application) {
         storage = GravacaoEmSegundoPlano(FileTripStorage(File(app.filesDir, "trip"))) {
             Log.e("MotorDeBordo", "Falha ao gravar as trips", it)
         },
+        // A central dorme com o carro: ligar a central é girar a chave.
+        centralLigouEm = { System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime() },
     )
 
     /** Tudo que chegou cru do carro, para a tela de diagnóstico e o relatório. */
@@ -152,8 +154,8 @@ class MotorDeBordo private constructor(private val app: Application) {
             Log.i("MotorDeBordo", "🔍 Iniciando watchdog de re-avaliação de fonte (a cada 5s)")
 
             while (true) {
-                delay(5000) // Verifica a cada 5 segundos
                 reavaliarFonte()
+                delay(5000) // Verifica a cada 5 segundos
             }
         }
 

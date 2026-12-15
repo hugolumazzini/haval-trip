@@ -24,46 +24,58 @@ import kotlinx.coroutines.withContext
  * A barra inferior do AutoPanel na tela principal.
  *
  * Ela é uma sobreposição de outro app: não entra nos recuos do sistema, então
- * o Android não afasta nada dela. A única forma de saber se ela está na tela é
- * olhar a lista de janelas pelo Shizuku. Sem Shizuku, nada muda.
+ * o Android não afasta nada dela. Sem Shizuku, nada muda.
+ *
+ * Se ela está levantada vem da propriedade que o próprio AutoPanel publica
+ * ([PROPRIEDADE], v1.23.0): a janela dele nunca sai da tela — recolhida, ela
+ * só desce 20 dp e esvazia —, então pela janela não dá para saber. A janela
+ * serve para a altura, que muda com o ajuste de posição da barra dele.
  */
 object BarraDoAutoPanel {
 
     private const val PACOTE = "dev.leonardovin.havalbottombar"
+    private const val PROPRIEDADE = "debug.havalbar.visible"
     const val INTERVALO_MS = 2_000L
 
     /** Último valor registrado no histórico, para só registrar mudanças. */
     @Volatile private var ultimaRegistrada = -1
 
-    /** Px do rodapé da tela principal tapados pela barra; 0 sem barra ou sem Shizuku. */
+    /** Px do rodapé da tela principal tapados pela barra; 0 com ela recolhida ou sem Shizuku. */
     fun medir(context: Context): Int {
         if (ShizukuShell.situacao() != ShizukuShell.Situacao.PRONTO) return 0
-        val saida = ShizukuShell.rodar("dumpsys window windows | grep -E '${JanelasDoSistema.FILTRO}'") ?: return 0
-        val alturaDaTela = context.resources.displayMetrics.heightPixels
-        val px = JanelasDoSistema.alturaNoRodape(
-            JanelasDoSistema.listar(saida), Display.DEFAULT_DISPLAY, PACOTE, alturaDaTela / 3,
-        )
+        val levantada = ShizukuShell.rodar("getprop $PROPRIEDADE")?.trim() == "1"
+        val saida = if (levantada) {
+            ShizukuShell.rodar("dumpsys window windows | grep -E '${JanelasDoSistema.FILTRO}'")
+        } else {
+            null
+        }
+        val px = saida?.let {
+            JanelasDoSistema.alturaNoRodape(
+                JanelasDoSistema.listar(it), Display.DEFAULT_DISPLAY, PACOTE,
+                context.resources.displayMetrics.heightPixels / 3,
+            )
+        } ?: 0
         if (px != ultimaRegistrada) {
             ultimaRegistrada = px
-            registrar(context, px, saida)
+            registrar(context, levantada, px, saida)
         }
         return px
     }
 
-    // As linhas cruas entram no histórico porque o formato do dumpsys muda entre
-    // versões do Android, e é por elas que se confere a leitura no carro.
-    private fun registrar(context: Context, px: Int, saida: String) {
-        val cruas = saida.lines()
-            .fold(mutableListOf<String>() to false) { (linhas, dentro), linha ->
-                val cabecalho = "Window #" in linha
-                val agora = if (cabecalho) PACOTE in linha else dentro
-                if (agora) linhas += linha.trim()
+    // A linha de atributos de cada janela dele entra no histórico porque o
+    // formato do dumpsys muda entre versões do Android, e é por ela que se
+    // confere a leitura no carro.
+    private fun registrar(context: Context, levantada: Boolean, px: Int, saida: String?) {
+        val atributos = saida?.lines().orEmpty()
+            .fold(mutableListOf<String>() to false) { (linhas, dele), linha ->
+                val agora = if ("Window #" in linha) PACOTE in linha else dele
+                if (agora && "mAttrs=" in linha) linhas += linha.trim()
                 linhas to agora
             }.first
         HistoricoDaDespedida.iniciar(context.applicationContext)
         HistoricoDaDespedida.info(
-            "📏 Barra do AutoPanel tapando $px px do rodapé. Janelas dele: " +
-                cruas.joinToString(" ¦ ").ifEmpty { "nenhuma" }.take(900),
+            "📏 Barra do AutoPanel ${if (levantada) "levantada" else "recolhida"}: tapando $px px do rodapé" +
+                if (atributos.isEmpty()) "" else ". Janelas dele: " + atributos.joinToString(" ¦ ").take(700),
         )
     }
 }

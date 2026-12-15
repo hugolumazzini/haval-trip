@@ -48,6 +48,8 @@ data class TripState(
  *
  * @param clock fonte de tempo, injetável para os testes não dependerem do
  *   relógio de parede.
+ * @param centralLigouEm instante (no mesmo relógio de [clock]) em que a
+ *   central ligou, ou `null` se não se sabe. Ver [inicioDaPartida].
  */
 class TripManager(
     private val storage: TripStorage = InMemoryTripStorage(),
@@ -55,6 +57,7 @@ class TripManager(
     private val policy: SnapshotPolicy = SnapshotPolicy(),
     private val clock: () -> Long = System::currentTimeMillis,
     initialTrips: List<Trip> = DEFAULT_TRIPS,
+    private val centralLigouEm: () -> Long? = { null },
 ) {
     private val _state = MutableStateFlow(TripState())
     val state: StateFlow<TripState> = _state.asStateFlow()
@@ -103,6 +106,12 @@ class TripManager(
 
     /** Instante da primeira amostra depois de voltar, marco da carência. */
     private var primeiraAmostraDepoisDoHiatoMs: Long? = null
+
+    /** Primeira amostra deste processo, marco para saber se a partida acabou de acontecer. */
+    private var primeiraAmostraMs: Long? = null
+
+    /** Se a primeira chave ligada deste processo já passou por [inicioDaPartida]. */
+    private var partidaAvaliada = false
 
     /** Último carimbo de vida enviado ao armazenamento, para não carimbar demais. */
     private var ultimoSinalDeVidaMs: Long? = null
@@ -381,14 +390,19 @@ class TripManager(
         val odometroValido = aceitarOdometro(bruta.odometerTotalKm)
         val sample = sanear(bruta, odometroValido)
 
-        avaliarHiato(sample, odometroValido)
+        val partida = inicioDaPartida(sample)
+        avaliarHiato(sample, odometroValido, partida ?: sample.timestampMs)
 
         if (sample.ignition != ignition) {
-            handleIgnitionChange(sample.ignition, sample.timestampMs)
+            handleIgnitionChange(sample.ignition, partida ?: sample.timestampMs)
         }
 
         val deltaS = engine.deltaSeconds(anterior, sample.timestampMs)
         lastSampleMs = sample.timestampMs
+        // O tempo entre a central ligar e esta amostra foi de chave ligada, mas
+        // ninguém sabe se andando: entra como parado, que não mexe na
+        // velocidade média. Menos o Δt que a própria amostra já conta.
+        val perdidoS = partida?.let { maxOf((sample.timestampMs - it) / 1000.0 - deltaS, 0.0) } ?: 0.0
         if (odometroValido) {
             odometerTotalKm = maxOf(odometerTotalKm, sample.odometerTotalKm)
             odometerKnown = true
@@ -403,11 +417,13 @@ class TripManager(
             trips = trips.map { trip ->
                 if (!trip.isAccumulating || trip.id !in aMostra) trip
                 else trip.copy(
-                    metrics = engine.accumulate(trip.metrics, sample, deltaS),
+                    metrics = engine.accumulate(trip.metrics, sample, deltaS).let {
+                        if (perdidoS > 0.0) it.copy(idleTimeS = it.idleTimeS + perdidoS) else it
+                    },
                     // Trip iniciada antes da primeira amostra fixa aqui a
                     // quilometragem de partida — só na primeira vez.
                     odometerStartKm = trip.odometerStartKm ?: odometroConhecido(),
-                    startedAtMs = trip.startedAtMs ?: sample.timestampMs,
+                    startedAtMs = trip.startedAtMs ?: partida ?: sample.timestampMs,
                     odometerLastKm = odometroConhecido() ?: trip.odometerLastKm,
                 )
             }.toMutableList()
@@ -502,7 +518,7 @@ class TripManager(
      * pior erro possível. Se o hodômetro está no mesmo lugar depois de todo esse
      * tempo, o carro estava parado, e é a mesma situação que a chave fora.
      */
-    private fun avaliarHiato(sample: TelemetrySample, odometroValido: Boolean) {
+    private fun avaliarHiato(sample: TelemetrySample, odometroValido: Boolean, zerarEm: Long) {
         val desde = hiatoDesdeMs ?: return
         // A decisão compara o hodômetro de agora com o de antes do buraco. Sem
         // um hodômetro de verdade — a chave dele ainda não chegou depois do
@@ -559,11 +575,36 @@ class TripManager(
         // A partir daqui é indistinguível de ter visto a chave sair naquele
         // instante — então é isso que o resto do código passa a enxergar.
         ignitionOffSinceMs = desde
-        aplicarZeragemAutomatica(sample.timestampMs)
+        aplicarZeragemAutomatica(zerarEm)
         // Com a chave ainda fora, a parada continua e o início dela é o do
         // buraco: apagá-lo faria a zeragem da manhã seguinte não acontecer, e
         // a viagem de ontem emendaria com a de hoje.
         if (sample.ignition == IgnitionState.ON) ignitionOffSinceMs = null
+    }
+
+    /**
+     * Quando a viagem desta partida começou de fato, se foi antes desta amostra.
+     *
+     * O app só lê o carro depois que o Android termina de subir e o Shizuku
+     * fica pronto — uns bons segundos com a chave já ligada. Quando a central
+     * ligou depois do último momento em que o app viu o carro (chave fora, ou
+     * a última gravação), ela dormiu junto com o carro, e acordar foi girar a
+     * chave: a viagem começa ali, não aqui.
+     *
+     * Só a primeira chave ligada do processo, e só se ela chegar logo na
+     * partida: se o app já lia o carro desligado (central acordada pela porta),
+     * ele viu a chave entrar e não há o que recuperar.
+     */
+    private fun inicioDaPartida(sample: TelemetrySample): Long? {
+        val primeira = primeiraAmostraMs ?: sample.timestampMs.also { primeiraAmostraMs = it }
+        if (partidaAvaliada || sample.ignition != IgnitionState.ON) return null
+        partidaAvaliada = true
+        if ((sample.timestampMs - primeira) / 1000.0 > CARENCIA_DA_CHAVE_S) return null
+
+        val ligou = centralLigouEm() ?: return null
+        val visto = ignitionOffSinceMs ?: hiatoDesdeMs ?: return null
+        val perdidoMs = sample.timestampMs - ligou
+        return ligou.takeIf { it > visto && perdidoMs > 0 && perdidoMs <= PARTIDA_MAXIMA_MS }
     }
 
     /** Fecha a investigação do hiato: ela acontece uma vez só por volta. */
@@ -839,6 +880,12 @@ class TripManager(
          * carência é chave fora de verdade.
          */
         const val CARENCIA_DA_CHAVE_S = 30.0
+
+        /**
+         * Teto do tempo recuperado na partida. A central sobe em menos de um
+         * minuto; mais que isso é relógio acertado depois do boot, e não viagem.
+         */
+        const val PARTIDA_MAXIMA_MS = 5 * 60_000L
 
         /** De quanto em quanto tempo o app carimba que está vivo. */
         const val SINAL_DE_VIDA_MS = 60_000L

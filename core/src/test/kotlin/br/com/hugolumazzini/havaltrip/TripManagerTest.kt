@@ -17,8 +17,9 @@ class TripManagerTest {
 
     private var agora = 0L
     private val storage = InMemoryTripStorage()
+    private var centralLigouEm: Long? = null
     private fun manager(policy: SnapshotPolicy = SnapshotPolicy()) =
-        TripManager(storage = storage, policy = policy, clock = { agora })
+        TripManager(storage = storage, policy = policy, clock = { agora }, centralLigouEm = { centralLigouEm })
 
     private var odometro = 10_000.0
 
@@ -578,5 +579,61 @@ class TripManagerTest {
         // Zerar a Trip não mexe no hodômetro do carro.
         m.resetTrip("A")
         assertEquals(partida + 60.0, m.state.value.live.odometerTotalKm, 1e-3)
+    }
+
+    // ------------------------------------------------- partida atrasada
+
+    /** Dirige, desliga direito e deixa o carro parado [horas]; devolve o app de volta, sem amostra ainda. */
+    private fun noiteParado(horas: Int): TripManager {
+        val m = manager()
+        m.handleIgnitionChange(IgnitionState.ON)
+        m.dirigir(600, 60.0)
+        m.handleIgnitionChange(IgnitionState.OFF)
+        agora += horas * 60L * 60 * 1000
+        return manager()
+    }
+
+    @Test
+    fun `a viagem comeca quando a central ligou, nao quando o app leu o carro`() {
+        val depois = noiteParado(8)
+        centralLigouEm = agora
+        agora += 45_000 // Android subindo e Shizuku ficando pronto
+        depois.dirigir(1, 0.0)
+
+        val auto = depois.state.value.trip("AUTO")!!
+        assertEquals(centralLigouEm, auto.startedAtMs)
+        // Da central ligar até a amostra: 45 s + o 1 s do passo; como parado, sem mexer na média.
+        assertEquals(46.0, auto.metrics.totalTimeS, 1e-6)
+        assertEquals(46.0, auto.metrics.idleTimeS, 1e-6)
+        assertEquals(1, depois.state.value.history.count { it.tripId == "AUTO" })
+    }
+
+    @Test
+    fun `central que nao dormiu nao recupera tempo nenhum`() {
+        val m = manager()
+        m.handleIgnitionChange(IgnitionState.ON)
+        m.dirigir(600, 60.0)
+        // Central ligada desde antes de a chave sair: o app só reiniciou.
+        centralLigouEm = agora - 60_000
+        m.handleIgnitionChange(IgnitionState.OFF)
+        agora += 10 * 60 * 1000
+        val depois = manager()
+        depois.dirigir(1, 0.0)
+
+        assertEquals(1.0, depois.state.value.trip("AUTO")!!.metrics.totalTimeS, 1e-6)
+    }
+
+    @Test
+    fun `app que ja lia o carro desligado viu a chave entrar e nao recupera`() {
+        val depois = noiteParado(8)
+        centralLigouEm = agora
+        agora += 20_000
+        // A porta acordou a central; o app lê o carro desligado por 2 min.
+        depois.dirigir(120, 0.0, injecao = 0.0, ignicao = IgnitionState.OFF)
+        depois.dirigir(1, 0.0)
+
+        val auto = depois.state.value.trip("AUTO")!!
+        assertEquals(1.0, auto.metrics.totalTimeS, 1e-6)
+        assertEquals(agora, auto.startedAtMs)
     }
 }
